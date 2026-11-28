@@ -18,10 +18,14 @@ input[type=text]:focus{border-color:var(--acc)}
 button{font:inherit;cursor:pointer;border:0}
 .ghost{background:#0f1115;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:12px}
 .badge{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:99px;font-size:13px;font-weight:600;color:#fff;margin-top:10px}
-.status{font-size:13px;color:var(--mut);margin-top:10px;min-height:18px;line-height:1.4}
+.status{font-size:13px;color:var(--mut);margin-top:10px;min-height:18px;line-height:1.4;word-break:break-word}
 .status.err{color:#ff7b7b}
 .status.ok{color:#6fd49a}
 .hidden{display:none}
+.media{display:flex;gap:12px}
+.media img{width:96px;height:64px;object-fit:cover;border-radius:8px;background:#0f1115;flex:none}
+.media .t{font-size:14px;font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.media .m{font-size:12px;color:var(--mut);margin-top:4px}
 .label{font-size:12px;color:var(--mut);margin:0 0 8px;text-transform:uppercase;letter-spacing:.05em}
 .tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .tab{padding:12px;border-radius:10px;background:#0f1115;border:1px solid var(--line);color:var(--text);font-weight:600}
@@ -31,7 +35,6 @@ button{font:inherit;cursor:pointer;border:0}
 .chip.on{border-color:var(--acc);background:#1d2540}
 .dl{width:100%;padding:15px;border-radius:12px;background:var(--acc);color:#fff;font-weight:700;font-size:16px}
 .dl:disabled{opacity:.5}
-details summary{cursor:pointer;color:var(--mut);font-size:13px}
 .note{font-size:12px;color:var(--mut);margin-top:8px;line-height:1.5}
 .pick{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
 .pick img{width:64px;height:48px;object-fit:cover;border-radius:6px;background:#0f1115}
@@ -51,6 +54,14 @@ details summary{cursor:pointer;color:var(--mut);font-size:13px}
     </div>
     <div id="badgeWrap"></div>
     <div id="status" class="status"></div>
+  </div>
+
+  <div id="media" class="card media hidden">
+    <img id="thumb" alt="">
+    <div>
+      <div class="t" id="title"></div>
+      <div class="m" id="meta"></div>
+    </div>
   </div>
 
   <div id="options" class="hidden">
@@ -77,6 +88,16 @@ details summary{cursor:pointer;color:var(--mut);font-size:13px}
 <script>
 const $ = s => document.querySelector(s);
 
+// ---------------------------------------------------------------------------
+// Do modes, ek hi file:
+//  1) Android app  -> window.AndroidBridge maujood hota hai, engine phone par chalta hai.
+//  2) Website      -> engine ek Cobalt-compatible API hai. Uska link neeche API me daalo.
+// ---------------------------------------------------------------------------
+const API = '';   // website mode: apne download engine ka link, jaise 'https://my-cobalt.onrender.com'
+const KEY = '';   // website mode: engine ko API key chahiye ho to yahan daalo
+
+const NATIVE = typeof AndroidBridge !== 'undefined';
+
 const PLATFORMS = [
   {name:'YouTube',   color:'#e62117', icon:'▶', hosts:['youtube.com','youtu.be','youtube-nocookie.com']},
   {name:'Instagram', color:'#d6249f', icon:'◎', hosts:['instagram.com','instagr.am']},
@@ -97,14 +118,7 @@ const PLATFORMS = [
 const VIDEO_Q = [['max','Best'],['2160','2160p'],['1440','1440p'],['1080','1080p'],['720','720p'],['480','480p'],['360','360p'],['240','240p'],['144','144p']];
 const AUDIO_Q = [['320','320 kbps'],['256','256 kbps'],['128','128 kbps'],['96','96 kbps'],['64','64 kbps']];
 
-function load(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } }
-function save(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
-
-// ONE-TIME SETUP: apne download engine (Cobalt-compatible API) ka link yahan daalo.
-// Agar engine ko key chahiye to KEY me daalo.
-const API = '';
-const KEY = '';
-let kind = 'video', quality = '1080', cleanUrl = '';
+let kind = 'video', quality = 'max', cleanUrl = '', lastUrl = '', info = null, timer = null, engineReady = !NATIVE;
 
 function parseUrl(v){
   v = v.trim();
@@ -124,10 +138,23 @@ function showBadge(p){
   b.textContent = p ? `${p.icon}  ${p.name} detected` : '🌐  Other site (auto)';
   $('#badgeWrap').replaceChildren(b);
 }
+function fmtDur(s){
+  if (!s) return '';
+  s = Math.round(s);
+  const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return (h ? h+':' : '') + String(m).padStart(h?2:1,'0') + ':' + String(x).padStart(2,'0');
+}
 
+function currentChoices(){
+  if (kind === 'audio') return AUDIO_Q;
+  if (NATIVE && info && info.heights && info.heights.length){
+    return [['max','Best'], ...info.heights.map(h => [String(h), h + 'p'])];
+  }
+  return VIDEO_Q;
+}
 function renderChips(){
-  const list = kind === 'video' ? VIDEO_Q : AUDIO_Q;
-  quality = kind === 'video' ? '1080' : '320';
+  const list = currentChoices();
+  quality = kind === 'audio' ? '320' : (NATIVE ? 'max' : '1080');
   const wrap = $('#chips');
   wrap.replaceChildren();
   list.forEach(([v,t]) => {
@@ -139,22 +166,37 @@ function renderChips(){
   });
 }
 
+function resetResult(){
+  info = null;
+  $('#media').classList.add('hidden');
+  $('#picker').classList.add('hidden');
+  $('#options').classList.add('hidden');
+}
+
 function onInput(){
+  clearTimeout(timer);
   const raw = $('#url').value;
   const u = parseUrl(raw);
-  $('#picker').classList.add('hidden');
+  resetResult();
   if (!u){
     cleanUrl = '';
-    $('#options').classList.add('hidden');
     $('#badgeWrap').replaceChildren();
     setStatus(raw.trim() ? 'Valid link daalo' : '', raw.trim() ? 'err' : '');
     return;
   }
   cleanUrl = u.href;
   showBadge(detect(u));
-  setStatus('Ab video ya audio chuno, quality chuno, phir Download dabao.');
-  $('#options').classList.remove('hidden');
-  renderChips();
+  if (NATIVE){
+    timer = setTimeout(() => {
+      lastUrl = cleanUrl;
+      setStatus(engineReady ? 'Link check ho raha hai…' : 'Engine taiyaar ho raha hai (pehli baar thoda time lagta hai)…');
+      AndroidBridge.getInfo(cleanUrl);
+    }, 500);
+  } else {
+    setStatus('Ab video ya audio chuno, quality chuno, phir Download dabao.');
+    $('#options').classList.remove('hidden');
+    renderChips();
+  }
 }
 
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
@@ -163,36 +205,82 @@ document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
   renderChips();
 });
 
+// ----- Android app mode ------------------------------------------------------
+function renderMedia(){
+  const img = $('#thumb');
+  img.src = info.thumbnail || '';
+  img.style.visibility = info.thumbnail ? 'visible' : 'hidden';
+  $('#title').textContent = info.title || 'Untitled';
+  $('#meta').textContent = [info.platform, info.uploader, fmtDur(info.duration)].filter(Boolean).join(' • ');
+  $('#media').classList.remove('hidden');
+}
+
+window.nativeEvent = e => {
+  if (!e) return;
+  if (e.type === 'engine'){
+    if (e.ready){ engineReady = true; if (!cleanUrl) setStatus(''); }
+    else { setStatus('Engine start nahi hua: ' + (e.error || 'unknown error'), 'err'); }
+  } else if (e.type === 'info'){
+    if (e.url !== lastUrl) return;
+    info = e;
+    renderMedia();
+    $('#options').classList.remove('hidden');
+    renderChips();
+    setStatus('Ready ✔', 'ok');
+  } else if (e.type === 'status'){
+    setStatus(e.text);
+  } else if (e.type === 'done'){
+    $('#dlBtn').disabled = false;
+    setStatus('Download ho gaya ✔  Downloads › SmartDownloader folder me: ' + e.name, 'ok');
+  } else if (e.type === 'error'){
+    $('#dlBtn').disabled = false;
+    setStatus(e.text || 'Kuch galat ho gaya', 'err');
+  } else if (e.type === 'shared'){
+    $('#url').value = e.url;
+    onInput();
+  }
+};
+
+// ----- Website mode (Cobalt-compatible API) ---------------------------------
 function trigger(url){
   const a = document.createElement('a');
   a.href = url; a.rel = 'noopener'; a.download = '';
   document.body.appendChild(a); a.click(); a.remove();
 }
-
 function errText(code){
   code = code || '';
-  if (code.includes('auth')) return 'Is instance ko API key / authentication chahiye. index.html me API key daalo ya doosra engine use karo.';
-  if (code.includes('content.video.unavailable') || code.includes('unavailable')) return 'Video available nahi hai (private, delete ya region-blocked).';
+  if (code.includes('auth')) return 'Is engine ko API key / authentication chahiye (index.html me KEY daalo).';
+  if (code.includes('unavailable')) return 'Video available nahi hai (private, delete ya region-blocked).';
   if (code.includes('link')) return 'Yeh link support nahi hota ya galat hai.';
   if (code.includes('rate')) return 'Bahut zyada requests — thodi der baad try karo.';
   return 'Error: ' + code;
 }
-
-$('#dlBtn').onclick = async () => {
-  if (!cleanUrl) return;
+function showPicker(d){
+  const box = $('#picker');
+  box.replaceChildren();
+  const items = (d.picker || []).slice();
+  if (d.audio) items.push({type:'audio', url:d.audio});
+  items.forEach((it, i) => {
+    const row = document.createElement('div'); row.className = 'pick';
+    if (it.thumb){ const im = document.createElement('img'); im.src = it.thumb; row.appendChild(im); }
+    const sp = document.createElement('span'); sp.textContent = (it.type || 'item') + ' ' + (i+1); row.appendChild(sp);
+    const a = document.createElement('a'); a.href = it.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Download';
+    row.appendChild(a);
+    box.appendChild(row);
+  });
+  box.classList.remove('hidden');
+}
+async function webDownload(){
   if (!API){ setStatus('Downloader engine abhi set nahi hai (index.html me API ka link daalna baaki hai).', 'err'); return; }
   const btn = $('#dlBtn');
   btn.disabled = true;
   setStatus('Link process ho raha hai…');
   $('#picker').classList.add('hidden');
-
   const body = {url: cleanUrl, filenameStyle: 'pretty'};
   if (kind === 'video'){ body.downloadMode = 'auto'; body.videoQuality = quality; }
   else { body.downloadMode = 'audio'; body.audioFormat = 'mp3'; body.audioBitrate = quality; }
-
   const headers = {'Accept':'application/json','Content-Type':'application/json'};
   if (KEY) headers['Authorization'] = 'Api-Key ' + KEY;
-
   try {
     const r = await fetch(API.replace(/\/+$/,'') + '/', {method:'POST', headers, body: JSON.stringify(body)});
     const d = await r.json();
@@ -212,30 +300,36 @@ $('#dlBtn').onclick = async () => {
     setStatus('Engine se connect nahi hua. API link, internet ya CORS check karo.', 'err');
   }
   btn.disabled = false;
-};
-
-function showPicker(d){
-  const box = $('#picker');
-  box.replaceChildren();
-  const items = (d.picker || []).slice();
-  if (d.audio) items.push({type:'audio', url:d.audio});
-  items.forEach((it, i) => {
-    const row = document.createElement('div'); row.className = 'pick';
-    if (it.thumb){ const im = document.createElement('img'); im.src = it.thumb; row.appendChild(im); }
-    const sp = document.createElement('span'); sp.textContent = (it.type || 'item') + ' ' + (i+1); row.appendChild(sp);
-    const a = document.createElement('a'); a.href = it.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Download';
-    row.appendChild(a);
-    box.appendChild(row);
-  });
-  box.classList.remove('hidden');
 }
 
+$('#dlBtn').onclick = () => {
+  if (!cleanUrl) return;
+  if (NATIVE){
+    $('#dlBtn').disabled = true;
+    setStatus('Download shuru ho raha hai…');
+    AndroidBridge.download(cleanUrl, kind, quality);
+  } else {
+    webDownload();
+  }
+};
+
 $('#pasteBtn').onclick = async () => {
-  try { $('#url').value = await navigator.clipboard.readText(); onInput(); }
-  catch(e){ setStatus('Clipboard allow nahi hai — link manually paste karo.', 'err'); }
+  try {
+    $('#url').value = NATIVE ? AndroidBridge.getClipboard() : await navigator.clipboard.readText();
+    onInput();
+  } catch(e){ setStatus('Clipboard allow nahi hai — link manually paste karo.', 'err'); }
 };
 $('#url').addEventListener('input', onInput);
 $('#url').addEventListener('paste', () => setTimeout(onInput, 0));
+
+if (NATIVE){
+  try {
+    const s = JSON.parse(AndroidBridge.status());
+    if (s.ready) engineReady = true;
+    else if (s.error) setStatus('Engine start nahi hua: ' + s.error, 'err');
+    else setStatus('Engine taiyaar ho raha hai (pehli baar thoda time lagta hai)…');
+  } catch(e){}
+}
 </script>
 </body>
 </html>

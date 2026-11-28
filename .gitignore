@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+*.apk
+.idea/
+# index.html (repo root) is the single source; the workflow copies it here before building
+app/src/main/assets/index.html
