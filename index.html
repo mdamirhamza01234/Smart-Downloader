@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smart Downloader</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--line:#2a2f3a;--text:#eef0f4;--mut:#8b93a3;--acc:#6c8cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh;display:flex;justify-content:center;padding:16px}
+.app{width:100%;max-width:480px}
+h1{font-size:22px;margin:8px 0 2px}
+.sub{color:var(--mut);font-size:13px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:8px;align-items:center}
+input[type=text]{flex:1;min-width:0;background:#0f1115;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:12px;font-size:15px;outline:none;width:100%}
+input[type=text]:focus{border-color:var(--acc)}
+button{font:inherit;cursor:pointer;border:0}
+.ghost{background:#0f1115;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:12px}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:99px;font-size:13px;font-weight:600;color:#fff;margin-top:10px}
+.status{font-size:13px;color:var(--mut);margin-top:10px;min-height:18px;line-height:1.4}
+.status.err{color:#ff7b7b}
+.status.ok{color:#6fd49a}
+.hidden{display:none}
+.label{font-size:12px;color:var(--mut);margin:0 0 8px;text-transform:uppercase;letter-spacing:.05em}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tab{padding:12px;border-radius:10px;background:#0f1115;border:1px solid var(--line);color:var(--text);font-weight:600}
+.tab.on{border-color:var(--acc);background:#1d2540}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:9px 14px;border-radius:99px;background:#0f1115;border:1px solid var(--line);color:var(--text);font-size:14px}
+.chip.on{border-color:var(--acc);background:#1d2540}
+.dl{width:100%;padding:15px;border-radius:12px;background:var(--acc);color:#fff;font-weight:700;font-size:16px}
+.dl:disabled{opacity:.5}
+details summary{cursor:pointer;color:var(--mut);font-size:13px}
+.note{font-size:12px;color:var(--mut);margin-top:8px;line-height:1.5}
+.pick{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.pick img{width:64px;height:48px;object-fit:cover;border-radius:6px;background:#0f1115}
+.pick span{flex:1;font-size:13px}
+.pick a{background:var(--acc);color:#fff;text-decoration:none;padding:8px 12px;border-radius:8px;font-size:13px;font-weight:600}
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>Smart Downloader</h1>
+  <div class="sub">Link paste karo → platform auto detect → video/audio → quality → download</div>
+
+  <div class="card">
+    <div class="row">
+      <input id="url" type="text" inputmode="url" placeholder="Paste link here (Instagram, YouTube, Facebook, X…)" autocomplete="off">
+      <button class="ghost" id="pasteBtn">Paste</button>
+    </div>
+    <div id="badgeWrap"></div>
+    <div id="status" class="status"></div>
+  </div>
+
+  <div id="options" class="hidden">
+    <div class="card">
+      <p class="label">Format</p>
+      <div class="tabs">
+        <button class="tab on" data-kind="video">🎬 Video</button>
+        <button class="tab" data-kind="audio">🎵 Audio</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <p class="label">Quality</p>
+      <div class="chips" id="chips"></div>
+    </div>
+
+    <button class="dl" id="dlBtn">⬇ Download</button>
+    <div class="card hidden" id="picker" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card" style="margin-top:12px">
+    <details id="settings">
+      <summary>Downloader engine (API) settings</summary>
+      <p class="note">Yeh app ek Cobalt-compatible API se download karta hai. Apna Cobalt instance ka link yahan daalo (self-hosted ya kisi se mila hua). Agar instance ko key chahiye to API key bhi daalo.</p>
+      <div style="margin-top:8px"><input id="api" type="text" placeholder="https://your-cobalt-instance.example.com"></div>
+      <div style="margin-top:8px"><input id="key" type="text" placeholder="API key (optional)"></div>
+      <div class="row" style="margin-top:8px"><button class="ghost" id="saveApi" style="width:100%">Save</button></div>
+    </details>
+  </div>
+  <div class="note" style="text-align:center">Sirf apne ya permission wale content ke liye use karein.</div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+
+const PLATFORMS = [
+  {name:'YouTube',   color:'#e62117', icon:'▶', hosts:['youtube.com','youtu.be','youtube-nocookie.com']},
+  {name:'Instagram', color:'#d6249f', icon:'◎', hosts:['instagram.com','instagr.am']},
+  {name:'Facebook',  color:'#1877f2', icon:'f', hosts:['facebook.com','fb.watch','fb.com']},
+  {name:'Twitter / X', color:'#14171a', icon:'𝕏', hosts:['twitter.com','x.com','t.co']},
+  {name:'Snapchat',  color:'#c9a400', icon:'👻', hosts:['snapchat.com']},
+  {name:'TikTok',    color:'#fe2c55', icon:'♪', hosts:['tiktok.com']},
+  {name:'Pinterest', color:'#e60023', icon:'P', hosts:['pinterest.com','pin.it']},
+  {name:'Reddit',    color:'#ff4500', icon:'R', hosts:['reddit.com','redd.it']},
+  {name:'Vimeo',     color:'#1ab7ea', icon:'V', hosts:['vimeo.com']},
+  {name:'LinkedIn',  color:'#0a66c2', icon:'in', hosts:['linkedin.com']},
+  {name:'Twitch',    color:'#9146ff', icon:'T', hosts:['twitch.tv']},
+  {name:'Dailymotion', color:'#0066dc', icon:'d', hosts:['dailymotion.com','dai.ly']},
+  {name:'Bilibili',  color:'#00a1d6', icon:'B', hosts:['bilibili.com']},
+  {name:'SoundCloud', color:'#ff5500', icon:'☁', hosts:['soundcloud.com']},
+];
+
+const VIDEO_Q = [['max','Best'],['2160','2160p'],['1440','1440p'],['1080','1080p'],['720','720p'],['480','480p'],['360','360p'],['240','240p'],['144','144p']];
+const AUDIO_Q = [['320','320 kbps'],['256','256 kbps'],['128','128 kbps'],['96','96 kbps'],['64','64 kbps']];
+
+function load(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } }
+function save(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
+
+let API = load('cobalt_api'), KEY = load('cobalt_key');
+let kind = 'video', quality = '1080', cleanUrl = '';
+$('#api').value = API; $('#key').value = KEY;
+if (!API) $('#settings').open = true;
+
+function parseUrl(v){
+  v = v.trim();
+  if (!v) return null;
+  if (!/^https?:\/\//i.test(v)) v = 'https://' + v;
+  try { const u = new URL(v); return u.hostname.includes('.') ? u : null; } catch(e){ return null; }
+}
+function detect(u){
+  const h = u.hostname.toLowerCase().replace(/^www\./,'');
+  return PLATFORMS.find(p => p.hosts.some(x => h === x || h.endsWith('.'+x)));
+}
+function setStatus(msg, cls){ const s = $('#status'); s.textContent = msg || ''; s.className = 'status ' + (cls||''); }
+function showBadge(p){
+  const b = document.createElement('span');
+  b.className = 'badge';
+  b.style.background = p ? p.color : '#444';
+  b.textContent = p ? `${p.icon}  ${p.name} detected` : '🌐  Other site (auto)';
+  $('#badgeWrap').replaceChildren(b);
+}
+
+function renderChips(){
+  const list = kind === 'video' ? VIDEO_Q : AUDIO_Q;
+  quality = kind === 'video' ? '1080' : '320';
+  const wrap = $('#chips');
+  wrap.replaceChildren();
+  list.forEach(([v,t]) => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (v === quality ? ' on' : '');
+    b.textContent = t;
+    b.onclick = () => { quality = v; [...wrap.children].forEach(c => c.classList.toggle('on', c === b)); };
+    wrap.appendChild(b);
+  });
+}
+
+function onInput(){
+  const raw = $('#url').value;
+  const u = parseUrl(raw);
+  $('#picker').classList.add('hidden');
+  if (!u){
+    cleanUrl = '';
+    $('#options').classList.add('hidden');
+    $('#badgeWrap').replaceChildren();
+    setStatus(raw.trim() ? 'Valid link daalo' : '', raw.trim() ? 'err' : '');
+    return;
+  }
+  cleanUrl = u.href;
+  showBadge(detect(u));
+  setStatus('Ab video ya audio chuno, quality chuno, phir Download dabao.');
+  $('#options').classList.remove('hidden');
+  renderChips();
+}
+
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  kind = t.dataset.kind;
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
+  renderChips();
+});
+
+function trigger(url){
+  const a = document.createElement('a');
+  a.href = url; a.rel = 'noopener'; a.download = '';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+function errText(code){
+  code = code || '';
+  if (code.includes('auth')) return 'Is instance ko API key / authentication chahiye. Settings me key daalo ya doosra instance use karo.';
+  if (code.includes('content.video.unavailable') || code.includes('unavailable')) return 'Video available nahi hai (private, delete ya region-blocked).';
+  if (code.includes('link')) return 'Yeh link support nahi hota ya galat hai.';
+  if (code.includes('rate')) return 'Bahut zyada requests — thodi der baad try karo.';
+  return 'Error: ' + code;
+}
+
+$('#dlBtn').onclick = async () => {
+  if (!cleanUrl) return;
+  if (!API){ $('#settings').open = true; setStatus('Pehle downloader engine (API) ka link save karo.', 'err'); return; }
+  const btn = $('#dlBtn');
+  btn.disabled = true;
+  setStatus('Link process ho raha hai…');
+  $('#picker').classList.add('hidden');
+
+  const body = {url: cleanUrl, filenameStyle: 'pretty'};
+  if (kind === 'video'){ body.downloadMode = 'auto'; body.videoQuality = quality; }
+  else { body.downloadMode = 'audio'; body.audioFormat = 'mp3'; body.audioBitrate = quality; }
+
+  const headers = {'Accept':'application/json','Content-Type':'application/json'};
+  if (KEY) headers['Authorization'] = 'Api-Key ' + KEY;
+
+  try {
+    const r = await fetch(API.replace(/\/+$/,'') + '/', {method:'POST', headers, body: JSON.stringify(body)});
+    const d = await r.json();
+    if (d.status === 'tunnel' || d.status === 'redirect'){
+      trigger(d.url);
+      setStatus('Download shuru ho gaya ✔', 'ok');
+    } else if (d.status === 'picker'){
+      showPicker(d);
+      setStatus('Is link me kai items hain — neeche se chuno.', 'ok');
+    } else if (d.status === 'local-processing' && d.tunnel && d.tunnel[0]){
+      trigger(d.tunnel[0]);
+      setStatus('Download shuru ho gaya ✔ (file raw format me ho sakti hai)', 'ok');
+    } else {
+      setStatus(errText(d.error && d.error.code), 'err');
+    }
+  } catch(e){
+    setStatus('Engine se connect nahi hua. API link, internet ya CORS check karo.', 'err');
+  }
+  btn.disabled = false;
+};
+
+function showPicker(d){
+  const box = $('#picker');
+  box.replaceChildren();
+  const items = (d.picker || []).slice();
+  if (d.audio) items.push({type:'audio', url:d.audio});
+  items.forEach((it, i) => {
+    const row = document.createElement('div'); row.className = 'pick';
+    if (it.thumb){ const im = document.createElement('img'); im.src = it.thumb; row.appendChild(im); }
+    const sp = document.createElement('span'); sp.textContent = (it.type || 'item') + ' ' + (i+1); row.appendChild(sp);
+    const a = document.createElement('a'); a.href = it.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Download';
+    row.appendChild(a);
+    box.appendChild(row);
+  });
+  box.classList.remove('hidden');
+}
+
+$('#pasteBtn').onclick = async () => {
+  try { $('#url').value = await navigator.clipboard.readText(); onInput(); }
+  catch(e){ setStatus('Clipboard allow nahi hai — link manually paste karo.', 'err'); }
+};
+$('#saveApi').onclick = () => {
+  API = $('#api').value.trim(); KEY = $('#key').value.trim();
+  if (API && !/^https?:\/\//i.test(API)) API = 'https://' + API;
+  $('#api').value = API;
+  save('cobalt_api', API); save('cobalt_key', KEY);
+  setStatus('Settings save ho gayi ✔', 'ok');
+};
+$('#url').addEventListener('input', onInput);
+$('#url').addEventListener('paste', () => setTimeout(onInput, 0));
+</script>
+</body>
+</html>
