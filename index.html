@@ -71,15 +71,6 @@ details summary{cursor:pointer;color:var(--mut);font-size:13px}
     <div class="card hidden" id="picker" style="margin-top:12px"></div>
   </div>
 
-  <div class="card" style="margin-top:12px">
-    <details id="settings">
-      <summary>Downloader engine (API) settings</summary>
-      <p class="note">Yeh app ek Cobalt-compatible API se download karta hai. Apna Cobalt instance ka link yahan daalo (self-hosted ya kisi se mila hua). Agar instance ko key chahiye to API key bhi daalo.</p>
-      <div style="margin-top:8px"><input id="api" type="text" placeholder="https://your-cobalt-instance.example.com"></div>
-      <div style="margin-top:8px"><input id="key" type="text" placeholder="API key (optional)"></div>
-      <div class="row" style="margin-top:8px"><button class="ghost" id="saveApi" style="width:100%">Save</button></div>
-    </details>
-  </div>
   <div class="note" style="text-align:center">Sirf apne ya permission wale content ke liye use karein.</div>
 </div>
 
@@ -109,10 +100,11 @@ const AUDIO_Q = [['320','320 kbps'],['256','256 kbps'],['128','128 kbps'],['96',
 function load(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } }
 function save(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
 
-let API = load('cobalt_api'), KEY = load('cobalt_key');
+// ONE-TIME SETUP: apne download engine (Cobalt-compatible API) ka link yahan daalo.
+// Agar engine ko key chahiye to KEY me daalo.
+const API = '';
+const KEY = '';
 let kind = 'video', quality = '1080', cleanUrl = '';
-$('#api').value = API; $('#key').value = KEY;
-if (!API) $('#settings').open = true;
 
 function parseUrl(v){
   v = v.trim();
@@ -179,7 +171,7 @@ function trigger(url){
 
 function errText(code){
   code = code || '';
-  if (code.includes('auth')) return 'Is instance ko API key / authentication chahiye. Settings me key daalo ya doosra instance use karo.';
+  if (code.includes('auth')) return 'Is instance ko API key / authentication chahiye. index.html me API key daalo ya doosra engine use karo.';
   if (code.includes('content.video.unavailable') || code.includes('unavailable')) return 'Video available nahi hai (private, delete ya region-blocked).';
   if (code.includes('link')) return 'Yeh link support nahi hota ya galat hai.';
   if (code.includes('rate')) return 'Bahut zyada requests — thodi der baad try karo.';
@@ -188,7 +180,7 @@ function errText(code){
 
 $('#dlBtn').onclick = async () => {
   if (!cleanUrl) return;
-  if (!API){ $('#settings').open = true; setStatus('Pehle downloader engine (API) ka link save karo.', 'err'); return; }
+  if (!API){ setStatus('Downloader engine abhi set nahi hai (index.html me API ka link daalna baaki hai).', 'err'); return; }
   const btn = $('#dlBtn');
   btn.disabled = true;
   setStatus('Link process ho raha hai…');
@@ -241,13 +233,6 @@ function showPicker(d){
 $('#pasteBtn').onclick = async () => {
   try { $('#url').value = await navigator.clipboard.readText(); onInput(); }
   catch(e){ setStatus('Clipboard allow nahi hai — link manually paste karo.', 'err'); }
-};
-$('#saveApi').onclick = () => {
-  API = $('#api').value.trim(); KEY = $('#key').value.trim();
-  if (API && !/^https?:\/\//i.test(API)) API = 'https://' + API;
-  $('#api').value = API;
-  save('cobalt_api', API); save('cobalt_key', KEY);
-  setStatus('Settings save ho gayi ✔', 'ok');
 };
 $('#url').addEventListener('input', onInput);
 $('#url').addEventListener('paste', () => setTimeout(onInput, 0));
